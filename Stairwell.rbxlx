@@ -1,0 +1,827 @@
+<roblox version="4">
+  <Item class="Lighting" referent="0">
+    <Properties>
+      <string name="Name">Lighting</string>
+      <Color3 name="Ambient">
+        <R>0</R>
+        <G>0</G>
+        <B>0</B>
+      </Color3>
+      <float name="Brightness">0</float>
+      <float name="ClockTime">0</float>
+      <float name="EnvironmentDiffuseScale">0</float>
+      <float name="EnvironmentSpecularScale">0</float>
+      <float name="ExposureCompensation">0</float>
+      <bool name="GlobalShadows">true</bool>
+      <Color3 name="OutdoorAmbient">
+        <R>0</R>
+        <G>0</G>
+        <B>0</B>
+      </Color3>
+      <token name="Technology">4</token>
+    </Properties>
+  </Item>
+  <Item class="ReplicatedStorage" referent="1">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="2">
+      <Properties>
+        <string name="Name">Shared</string>
+      </Properties>
+      <Item class="ModuleScript" referent="3">
+        <Properties>
+          <string name="Name">Config</string>
+          <string name="Source"><![CDATA[--!strict
+-- Every tunable number in the game lives here. Nothing else hard-codes gameplay values.
+-- Pure data: no Roblox services, so tests can load it directly.
+
+local Config = {}
+
+-- Building ----------------------------------------------------------------------
+-- The stairwell is a switchback: each floor has a floor landing (with the door and
+-- floor number), a flight down to a half landing (with the window above ground),
+-- and a second flight down to the next floor landing.
+Config.Building = {
+	FloorHeight = 12, -- studs between two floor landings
+	AboveGroundFloors = 4, -- floors 4,3,2,1 are the moonlit tutorial; then B1, B2, ...
+	Width = 12, -- inner size along X (two flights side by side)
+	Depth = 22, -- inner size along Z (landing, flight, landing)
+	LandingDepth = 5, -- each landing's size along Z
+	StepsPerFlight = 12,
+	WallThickness = 1,
+
+	-- floors kept built around each player, relative to the floor they stand on
+	KeepAbove = 1,
+	KeepBelow = 3,
+}
+
+-- Character ---------------------------------------------------------------------
+Config.Character = {
+	WalkSpeed = 12,
+	-- Jumping is off: it would let players skip steps, and it frees the bottom-right
+	-- corner of mobile screens, where the phone is held.
+	JumpPower = 0,
+}
+
+-- Phone ---------------------------------------------------------------------------
+Config.Phone = {
+	-- Battery drain arrives in stage 2. The phone already tracks battery so the
+	-- status bar has something true to show.
+	StartBattery = 100,
+
+	RaiseTime = 0.25, -- seconds to bring the phone up or put it down
+
+	ScreenGlowBrightness = 0.25, -- the screen lights almost nothing on purpose
+	ScreenGlowRange = 3,
+
+	FlashlightBrightness = 2.2,
+	FlashlightRange = 42,
+	FlashlightAngle = 50,
+}
+
+-- Where the phone sits on screen, as fractions of the viewport (0..1),
+-- and how far in front of the camera it is drawn.
+Config.Viewmodel = {
+	RaisedX = 0.8,
+	RaisedY = 0.74,
+	LoweredY = 1.12, -- below the bottom edge: only the top of the phone peeks in
+	Depth = 2.2,
+	PhoneWidth = 0.46,
+	PhoneHeight = 0.92,
+	PhoneThickness = 0.05,
+}
+
+return Config
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="4">
+        <Properties>
+          <string name="Name">Floors</string>
+          <string name="Source"><![CDATA[--!strict
+-- Floor numbering and the vertical layout of the stairwell. Pure math, no Roblox APIs.
+--
+-- Floor index 0 is the top floor where players spawn. Index grows going down.
+-- With 4 floors above ground: index 0..3 are "4".."1", index 4 is "B1", 5 is "B2", ...
+
+local Config = require(script.Parent.Config)
+
+local Floors = {}
+
+local B = Config.Building
+
+function Floors.isAboveGround(index: number): boolean
+	return index < B.AboveGroundFloors
+end
+
+-- The number painted on the wall. Plain numbers and "B" for basement read the same
+-- in most countries, so there is nothing to translate.
+function Floors.label(index: number): string
+	if Floors.isAboveGround(index) then
+		return tostring(B.AboveGroundFloors - index)
+	end
+	return "B" .. tostring(index - B.AboveGroundFloors + 1)
+end
+
+-- Basement depth used for records: 0 above ground, 1 at B1, 2 at B2, ...
+function Floors.depth(index: number): number
+	return math.max(0, index - B.AboveGroundFloors + 1)
+end
+
+-- Y of the top surface of a floor landing.
+function Floors.landingY(index: number): number
+	return -index * B.FloorHeight
+end
+
+-- Which floor a point at height y belongs to. A floor owns the space from its own
+-- landing down to (but not including) the next landing.
+function Floors.indexAtY(y: number): number
+	return math.max(0, math.floor(-y / B.FloorHeight + 1e-6))
+end
+
+-- The set of floor indices that should exist, given the floors players stand on.
+function Floors.needed(playerFloors: { number }): { [number]: boolean }
+	local set = {}
+	for _, f in playerFloors do
+		for i = math.max(0, f - B.KeepAbove), f + B.KeepBelow do
+			set[i] = true
+		end
+	end
+	return set
+end
+
+return Floors
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="5">
+        <Properties>
+          <string name="Name">PhoneState</string>
+          <string name="Source"><![CDATA[--!strict
+-- The phone's rules, with no Roblox APIs so they can be tested on their own.
+--
+--   down            -> nothing visible, light off
+--   up (screen on)  -> phone in hand, screen glows faintly, light button usable
+--   up + light      -> flashlight on
+--
+-- Putting the phone down always turns the light off.
+
+local Config = require(script.Parent.Config)
+
+export type State = {
+	raised: boolean,
+	light: boolean,
+	battery: number,
+}
+
+local PhoneState = {}
+
+function PhoneState.new(): State
+	return { raised = false, light = false, battery = Config.Phone.StartBattery }
+end
+
+function PhoneState.toggleRaised(s: State)
+	s.raised = not s.raised
+	if not s.raised then
+		s.light = false
+	end
+end
+
+-- Returns false when the press did nothing (phone down, or battery empty).
+function PhoneState.pressLight(s: State): boolean
+	if not s.raised or s.battery <= 0 then
+		return false
+	end
+	s.light = not s.light
+	return true
+end
+
+return PhoneState
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="6">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Folder" referent="7">
+      <Properties>
+        <string name="Name">Server</string>
+      </Properties>
+      <Item class="ModuleScript" referent="8">
+        <Properties>
+          <string name="Name">Building</string>
+          <string name="Source"><![CDATA[--!strict
+-- Builds one floor of the stairwell as a Model. The layout (top view, +Z is "front"):
+--
+--        front wall (window above ground)
+--   +------------------------------+  z = +Depth/2
+--   |        half landing          |
+--   +---------------+--+-----------+  z = +Depth/2 - LandingDepth
+--   | flight 2      |  | flight 1  |
+--   | (going -Z,    |##| (going +Z,|   ## = centre wall
+--   |  second half) |##|  first)   |
+--   +---------------+--+-----------+  z = -Depth/2 + LandingDepth
+--   |        floor landing         |
+--   +-------------[door]-----------+  z = -Depth/2
+--        back wall (door, floor number)
+--     x = -Width/2              x = +Width/2
+--
+-- Every number comes from Config.Building; every floor is built the same way, so the
+-- same index always produces the same floor.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Floors = require(ReplicatedStorage.Shared.Floors)
+
+local B = Config.Building
+
+local Building = {}
+
+-- Palette. Kept to a few colours on purpose: concrete, painted band, metal, door.
+local COLORS = {
+	concrete = Color3.fromRGB(158, 156, 150),
+	stairs = Color3.fromRGB(132, 130, 125),
+	band = Color3.fromRGB(88, 104, 96),
+	metal = Color3.fromRGB(70, 72, 76),
+	door = Color3.fromRGB(96, 84, 72),
+	paint = Color3.fromRGB(214, 210, 196),
+	glass = Color3.fromRGB(70, 88, 120),
+	moon = Color3.fromRGB(150, 172, 214),
+}
+
+local function part(parent: Instance, name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material?): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Anchored = true
+	p.Size = size
+	p.CFrame = cframe
+	p.Color = color
+	p.Material = material or Enum.Material.Concrete
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+local function decor(p: Part): Part
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	return p
+end
+
+-- One flight of stairs from `top` to `bottom` (both points on the walking line, at the
+-- flight's centre in X). Collision is one invisible ramp so walking is smooth; the
+-- visible steps and the underside slab do not collide.
+local function flight(model: Model, name: string, xCenter: number, top: Vector3, bottom: Vector3)
+	local width = B.Width / 2 - 0.5
+	local run = bottom - top
+	local length = run.Magnitude
+	local mid = (top + bottom) / 2
+	local look = CFrame.lookAt(mid, mid + run)
+
+	-- walking surface, slightly below the step nosings so feet meet the treads
+	local ramp = part(model, name .. "Ramp", Vector3.new(width, 0.4, length), look * CFrame.new(0, -0.4, 0), COLORS.stairs)
+	ramp.Transparency = 1
+
+	-- underside seen from the flight below
+	decor(part(model, name .. "Soffit", Vector3.new(width, 0.6, length), look * CFrame.new(0, -1.3, 0), COLORS.concrete))
+
+	local steps = B.StepsPerFlight
+	local dz = run.Z / steps
+	local dy = run.Y / steps -- negative
+	for k = 0, steps - 1 do
+		local topY = top.Y + (k + 1) * dy
+		local z = top.Z + (k + 0.5) * dz
+		decor(part(model, name .. "Step", Vector3.new(width, 1, math.abs(dz)), CFrame.new(xCenter, topY - 0.5, z), COLORS.stairs))
+	end
+
+	-- handrail along the outer wall
+	local railSide = math.sign(xCenter) * (B.Width / 2 - 0.25)
+	local railTop = Vector3.new(railSide, top.Y + 3, top.Z)
+	local railBottom = Vector3.new(railSide, bottom.Y + 3, bottom.Z)
+	local railMid = (railTop + railBottom) / 2
+	decor(part(model, name .. "Rail", Vector3.new(0.2, 0.2, (railBottom - railTop).Magnitude), CFrame.lookAt(railMid, railBottom), COLORS.metal, Enum.Material.Metal))
+end
+
+local function sign(model: Model, text: string, cframe: CFrame)
+	local board = decor(part(model, "FloorNumber", Vector3.new(4, 3, 0.05), cframe, COLORS.concrete))
+	board.Transparency = 1
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front
+	gui.CanvasSize = Vector2.new(400, 300)
+	gui.LightInfluence = 1 -- painted on the wall: only visible when something lights it
+	gui.Parent = board
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 1)
+	label.Font = Enum.Font.GothamBlack
+	label.Text = text
+	label.TextScaled = true
+	label.TextColor3 = COLORS.paint
+	label.Parent = gui
+end
+
+function Building.buildFloor(index: number): Model
+	local model = Instance.new("Model")
+	model.Name = "Floor_" .. index
+
+	local H = B.FloorHeight
+	local W = B.Width
+	local D = B.Depth
+	local L = B.LandingDepth
+	local T = B.WallThickness
+	local y = Floors.landingY(index) -- top of this floor's landing
+	local halfY = y - H / 2
+	local bandBottom = y - H -- this floor owns the space from y down to the next landing
+	local wallCenterY = y - H / 2
+	local flightStartZ = -D / 2 + L
+	local flightEndZ = D / 2 - L
+
+	-- landings
+	part(model, "FloorLanding", Vector3.new(W, 1, L), CFrame.new(0, y - 0.5, -D / 2 + L / 2), COLORS.concrete)
+	part(model, "HalfLanding", Vector3.new(W, 1, L), CFrame.new(0, halfY - 0.5, D / 2 - L / 2), COLORS.concrete)
+
+	-- flights: first down the right side towards the front, then down the left side back
+	local rightX = W / 4 + 0.25
+	local leftX = -rightX
+	flight(model, "Flight1", rightX, Vector3.new(rightX, y, flightStartZ), Vector3.new(rightX, halfY, flightEndZ))
+	flight(model, "Flight2", leftX, Vector3.new(leftX, halfY, flightEndZ), Vector3.new(leftX, bandBottom, flightStartZ))
+
+	-- walls (the top floor also gets a storey of wall above it and a ceiling)
+	local wallH = H
+	local wallY = wallCenterY
+	if index == 0 then
+		wallH = 2 * H
+		wallY = y
+		part(model, "Ceiling", Vector3.new(W + 2 * T, 1, D + 2 * T), CFrame.new(0, y + H + 0.5, 0), COLORS.concrete)
+	end
+	part(model, "WallLeft", Vector3.new(T, wallH, D + 2 * T), CFrame.new(-W / 2 - T / 2, wallY, 0), COLORS.concrete)
+	part(model, "WallRight", Vector3.new(T, wallH, D + 2 * T), CFrame.new(W / 2 + T / 2, wallY, 0), COLORS.concrete)
+	part(model, "WallBack", Vector3.new(W, wallH, T), CFrame.new(0, wallY, -D / 2 - T / 2), COLORS.concrete)
+	part(model, "WallFront", Vector3.new(W, wallH, T), CFrame.new(0, wallY, D / 2 + T / 2), COLORS.concrete)
+	part(model, "WallCentre", Vector3.new(1, wallH, flightEndZ - flightStartZ), CFrame.new(0, wallY, 0), COLORS.concrete)
+
+	-- painted lower band on the landing walls, like most stairwells
+	decor(part(model, "BandBack", Vector3.new(W, 3.5, 0.1), CFrame.new(0, y + 1.75, -D / 2 + 0.05), COLORS.band, Enum.Material.SmoothPlastic))
+	decor(part(model, "BandFront", Vector3.new(W, 3.5, 0.1), CFrame.new(0, halfY + 1.75, D / 2 - 0.05), COLORS.band, Enum.Material.SmoothPlastic))
+
+	-- door and floor number on the back wall, facing whoever comes down flight 2
+	decor(part(model, "Door", Vector3.new(4, 7, 0.2), CFrame.new(-2.5, y + 3.5, -D / 2 + 0.1), COLORS.door, Enum.Material.Metal))
+	-- turned half a circle so its front face (and the text) faces +Z, into the stairwell
+	sign(model, Floors.label(index), CFrame.new(3, y + 5, -D / 2 + 0.06) * CFrame.Angles(0, math.pi, 0))
+
+	-- moonlit window above the half landing, above ground only
+	if Floors.isAboveGround(index) then
+		local window = decor(part(model, "Window", Vector3.new(4, 3, 0.1), CFrame.new(0, halfY + 5, D / 2 - 0.06), COLORS.glass, Enum.Material.Glass))
+		window.Reflectance = 0.1
+		local moon = Instance.new("SurfaceLight")
+		moon.Face = Enum.NormalId.Front -- an unrotated part's front faces -Z: into the stairwell
+		moon.Color = COLORS.moon
+		moon.Brightness = 0.7
+		moon.Range = 18
+		moon.Angle = 75
+		moon.Shadows = true
+		moon.Parent = window
+	end
+
+	return model
+end
+
+return Building
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="9">
+        <Properties>
+          <string name="Name">Main</string>
+          <token name="RunContext">0</token>
+          <string name="Source"><![CDATA[--!strict
+-- Server: keeps the stairwell built around every player and sets up characters.
+-- The stairwell is endless, so floors are built ahead of players and removed once
+-- nobody is near them. The same index always builds the same floor.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterPlayer = game:GetService("StarterPlayer")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Floors = require(ReplicatedStorage.Shared.Floors)
+local Building = require(script.Parent.Building)
+
+local B = Config.Building
+
+StarterPlayer.CharacterWalkSpeed = Config.Character.WalkSpeed
+StarterPlayer.CharacterUseJumpPower = true
+StarterPlayer.CharacterJumpPower = Config.Character.JumpPower
+
+local stairwell = Instance.new("Folder")
+stairwell.Name = "Stairwell"
+stairwell.Parent = workspace
+
+local built: { [number]: Model } = {}
+
+local function ensureFloor(index: number)
+	if built[index] then
+		return
+	end
+	local model = Building.buildFloor(index)
+	model.Parent = stairwell
+	built[index] = model
+end
+
+-- Spawn on the top floor landing, facing the first flight.
+local spawn = Instance.new("SpawnLocation")
+spawn.Name = "Spawn"
+spawn.Anchored = true
+spawn.CanCollide = false
+spawn.Transparency = 1
+spawn.Neutral = true
+spawn.Duration = 0
+spawn.Size = Vector3.new(4, 1, 2)
+spawn.CFrame = CFrame.new(B.Width / 4, Floors.landingY(0) - 0.5, -B.Depth / 2 + B.LandingDepth / 2)
+	* CFrame.Angles(0, math.pi, 0)
+local decal = spawn:FindFirstChildOfClass("Decal")
+if decal then
+	decal:Destroy()
+end
+spawn.Parent = workspace
+
+-- The top floors exist before anyone arrives.
+for index in Floors.needed({ 0 }) do
+	ensureFloor(index)
+end
+
+local function playerFloors(): { number }
+	local result = {}
+	for _, player in Players:GetPlayers() do
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if root then
+			table.insert(result, Floors.indexAtY(root.Position.Y))
+		end
+	end
+	if #result == 0 then
+		table.insert(result, 0)
+	end
+	return result
+end
+
+while true do
+	local needed = Floors.needed(playerFloors())
+	for index in needed do
+		ensureFloor(index)
+	end
+	for index, model in built do
+		if not needed[index] then
+			model:Destroy()
+			built[index] = nil
+		end
+	end
+	task.wait(0.25)
+end
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer" referent="10">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+      <token name="CameraMode">1</token>
+    </Properties>
+    <Item class="StarterPlayerScripts" referent="11">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="Folder" referent="12">
+        <Properties>
+          <string name="Name">Client</string>
+        </Properties>
+        <Item class="LocalScript" referent="13">
+          <Properties>
+            <string name="Name">Main</string>
+            <string name="Source"><![CDATA[--!strict
+-- Client entry point. Keeps the screen clear: no backpack, no health bar.
+-- The phone is the only thing the game puts on screen.
+
+local StarterGui = game:GetService("StarterGui")
+
+local PhoneView = require(script.Parent.PhoneView)
+
+StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Health, false)
+
+PhoneView.start()
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="14">
+          <Properties>
+            <string name="Name">PhoneView</string>
+            <string name="Source"><![CDATA[--!strict
+-- The phone in the player's right hand: the 3D hand and phone drawn in front of the
+-- camera, its screen, the flashlight, and the controls (keys on PC, taps on mobile).
+-- The rules (what a press does) live in Shared/PhoneState; this file only shows them.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local PhoneState = require(ReplicatedStorage.Shared.PhoneState)
+
+local V = Config.Viewmodel
+local P = Config.Phone
+
+local PhoneView = {}
+
+-- the only two UI colours: the phone's own screen colours
+local SCREEN_BG = Color3.fromRGB(12, 14, 18)
+local SCREEN_FG = Color3.fromRGB(236, 236, 240)
+local SCREEN_DIM = Color3.fromRGB(120, 124, 134)
+
+local function localPart(parent: Instance, name: string, size: Vector3, color: Color3, material: Enum.Material): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.Color = color
+	p.Material = material
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Parent = parent
+	return p
+end
+
+local function corner(parent: Instance, radius: UDim)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = radius
+	c.Parent = parent
+end
+
+local function text(parent: Instance, name: string, value: string, color: Color3): TextLabel
+	local t = Instance.new("TextLabel")
+	t.Name = name
+	t.BackgroundTransparency = 1
+	t.Font = Enum.Font.GothamMedium
+	t.Text = value
+	t.TextScaled = true
+	t.TextColor3 = color
+	t.Parent = parent
+	return t
+end
+
+local function smooth(x: number): number
+	return x * x * (3 - 2 * x)
+end
+
+function PhoneView.start()
+	local player = Players.LocalPlayer
+	local camera = workspace.CurrentCamera
+	local state = PhoneState.new()
+	local keyboard = UserInputService.KeyboardEnabled and not UserInputService.TouchEnabled
+	local touch = UserInputService.TouchEnabled
+
+	-- 3D parts ---------------------------------------------------------------------
+	local folder = Instance.new("Folder")
+	folder.Name = "LocalPhone"
+	folder.Parent = workspace
+
+	local phone = localPart(folder, "Phone", Vector3.new(V.PhoneWidth, V.PhoneHeight, V.PhoneThickness), Color3.fromRGB(20, 20, 22), Enum.Material.SmoothPlastic)
+	local hand = localPart(folder, "Hand", Vector3.new(0.36, 0.42, 0.2), Color3.fromRGB(240, 200, 160), Enum.Material.SmoothPlastic)
+	local arm = localPart(folder, "Arm", Vector3.new(0.34, 0.34, 1), Color3.fromRGB(240, 200, 160), Enum.Material.SmoothPlastic)
+
+	local glow = Instance.new("PointLight")
+	glow.Brightness = P.ScreenGlowBrightness
+	glow.Range = P.ScreenGlowRange
+	glow.Color = Color3.fromRGB(190, 200, 230)
+	glow.Shadows = false
+	glow.Enabled = false
+	glow.Parent = phone
+
+	local torch = localPart(folder, "Torch", Vector3.new(0.05, 0.05, 0.05), Color3.new(), Enum.Material.SmoothPlastic)
+	torch.Transparency = 1
+	local flashlight = Instance.new("SpotLight")
+	flashlight.Face = Enum.NormalId.Front
+	flashlight.Brightness = P.FlashlightBrightness
+	flashlight.Range = P.FlashlightRange
+	flashlight.Angle = P.FlashlightAngle
+	flashlight.Shadows = true
+	flashlight.Color = Color3.fromRGB(255, 248, 235)
+	flashlight.Enabled = false
+	flashlight.Parent = torch
+
+	-- the arm and hand take the avatar's skin colour
+	local function applyBodyColors(character: Model)
+		local colors = character:WaitForChild("Body Colors", 5) :: BodyColors?
+		if colors then
+			arm.Color = colors.RightArmColor3
+			hand.Color = colors.RightArmColor3
+		end
+	end
+	if player.Character then
+		task.spawn(applyBodyColors, player.Character)
+	end
+	player.CharacterAdded:Connect(applyBodyColors)
+
+	-- phone screen -----------------------------------------------------------------
+	local screen = Instance.new("SurfaceGui")
+	screen.Name = "Screen"
+	screen.Face = Enum.NormalId.Front -- the phone's front is turned towards the camera
+	screen.CanvasSize = Vector2.new(230, 460)
+	screen.LightInfluence = 0 -- a screen makes its own light
+	screen.Brightness = 1.2
+	screen.Enabled = false
+	screen.Parent = phone
+
+	local bg = Instance.new("Frame")
+	bg.Size = UDim2.new(1, -16, 1, -16)
+	bg.Position = UDim2.fromOffset(8, 8)
+	bg.BackgroundColor3 = SCREEN_BG
+	bg.Parent = screen
+	corner(bg, UDim.new(0, 22))
+
+	local clock = text(bg, "Clock", "2:13", SCREEN_FG)
+	clock.Size = UDim2.new(0.4, 0, 0, 22)
+	clock.Position = UDim2.fromOffset(18, 12)
+	clock.TextXAlignment = Enum.TextXAlignment.Left
+
+	local batteryText = text(bg, "Battery", "100%", SCREEN_FG)
+	batteryText.Size = UDim2.new(0.4, 0, 0, 22)
+	batteryText.Position = UDim2.new(0.6, -18, 0, 12)
+	batteryText.TextXAlignment = Enum.TextXAlignment.Right
+
+	-- flashlight button: an outlined circle, filled while the light is on
+	local lightButton = Instance.new("Frame")
+	lightButton.Name = "LightButton"
+	lightButton.AnchorPoint = Vector2.new(0.5, 0.5)
+	lightButton.Position = UDim2.fromScale(0.5, 0.62)
+	lightButton.Size = UDim2.fromOffset(96, 96)
+	lightButton.BackgroundColor3 = SCREEN_FG
+	lightButton.BackgroundTransparency = 1
+	lightButton.Parent = bg
+	corner(lightButton, UDim.new(0.5, 0))
+	local ring = Instance.new("UIStroke")
+	ring.Color = SCREEN_FG
+	ring.Thickness = 4
+	ring.Parent = lightButton
+
+	if keyboard then
+		local key = text(bg, "KeyHint", "R", SCREEN_DIM)
+		key.AnchorPoint = Vector2.new(0.5, 0)
+		key.Size = UDim2.fromOffset(60, 22)
+		key.Position = UDim2.fromScale(0.5, 0.78)
+	end
+
+	local homeBar = Instance.new("Frame")
+	homeBar.AnchorPoint = Vector2.new(0.5, 1)
+	homeBar.Position = UDim2.new(0.5, 0, 1, -12)
+	homeBar.Size = UDim2.fromOffset(90, 6)
+	homeBar.BackgroundColor3 = SCREEN_FG
+	homeBar.Parent = bg
+	corner(homeBar, UDim.new(0.5, 0))
+
+	-- 2D controls --------------------------------------------------------------------
+	-- Invisible tap areas laid over the 3D phone every frame (mobile), and one key hint
+	-- next to the lowered phone (PC). No other on-screen UI.
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "PhoneControls"
+	gui.IgnoreGuiInset = true -- so pixel positions match the camera's viewport
+	gui.ResetOnSpawn = false
+	gui.Parent = player:WaitForChild("PlayerGui")
+
+	local function tapArea(name: string): TextButton
+		local b = Instance.new("TextButton")
+		b.Name = name
+		b.Text = ""
+		b.BackgroundTransparency = 1
+		b.AnchorPoint = Vector2.new(0.5, 0.5)
+		b.Visible = touch
+		b.Parent = gui
+		return b
+	end
+	local raiseArea = tapArea("Raise") -- the peeking phone, while lowered
+	local lightArea = tapArea("Light") -- the circle on the screen, while raised
+	local lowerArea = tapArea("Lower") -- the home bar, while raised
+
+	local raiseKey = Instance.new("TextLabel")
+	raiseKey.Name = "RaiseKeyHint"
+	raiseKey.BackgroundColor3 = SCREEN_BG
+	raiseKey.BackgroundTransparency = 0.3
+	raiseKey.TextColor3 = SCREEN_FG
+	raiseKey.Font = Enum.Font.GothamMedium
+	raiseKey.Text = "F"
+	raiseKey.TextSize = 16
+	raiseKey.Size = UDim2.fromOffset(26, 26)
+	raiseKey.AnchorPoint = Vector2.new(0.5, 1)
+	raiseKey.Visible = false
+	raiseKey.Parent = gui
+	corner(raiseKey, UDim.new(0, 6))
+
+	-- actions --------------------------------------------------------------------------
+	local function toggleRaised()
+		PhoneState.toggleRaised(state)
+	end
+	local function pressLight()
+		PhoneState.pressLight(state)
+	end
+
+	raiseArea.Activated:Connect(toggleRaised)
+	lowerArea.Activated:Connect(toggleRaised)
+	lightArea.Activated:Connect(pressLight)
+
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if processed then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.F then
+			toggleRaised()
+		elseif input.KeyCode == Enum.KeyCode.R or (input.UserInputType == Enum.UserInputType.MouseButton1 and not touch) then
+			pressLight()
+		end
+	end)
+
+	-- every frame ------------------------------------------------------------------------
+	local raise = 0 -- 0 = lowered, 1 = raised
+	local startTime = os.clock()
+
+	RunService:BindToRenderStep("PhoneView", Enum.RenderPriority.Camera.Value + 1, function(dt)
+		local target = if state.raised then 1 else 0
+		local step = dt / P.RaiseTime
+		raise = if raise < target then math.min(target, raise + step) else math.max(target, raise - step)
+		local t = smooth(raise)
+
+		local size = camera.ViewportSize
+		local camCF = camera.CFrame
+		local vx = V.RaisedX * size.X
+		local vy = (V.LoweredY + (V.RaisedY - V.LoweredY) * t) * size.Y
+
+		-- phone: a fixed spot on screen, whatever the screen's shape
+		local ray = camera:ViewportPointToRay(vx, vy)
+		local pos = ray.Origin + ray.Direction * V.Depth
+		local phoneCF = CFrame.new(pos) * camCF.Rotation * CFrame.Angles(0, math.pi, 0) * CFrame.Angles(math.rad(6), math.rad(10), math.rad(-4))
+		phone.CFrame = phoneCF
+
+		-- hand behind the lower half of the phone; arm runs off the bottom-right edge
+		local handCF = phoneCF * CFrame.new(-0.04, -0.26, 0.12)
+		hand.CFrame = handCF
+		local elbowRay = camera:ViewportPointToRay(size.X * 1.05, size.Y * 1.6)
+		local elbow = elbowRay.Origin + elbowRay.Direction * (V.Depth + 0.6)
+		local armLength = (handCF.Position - elbow).Magnitude
+		arm.Size = Vector3.new(0.34, 0.34, armLength)
+		arm.CFrame = CFrame.lookAt((handCF.Position + elbow) / 2, handCF.Position)
+
+		-- the flashlight shines from the phone, straight ahead of the camera
+		torch.CFrame = CFrame.new(pos) * camCF.Rotation
+
+		screen.Enabled = state.raised
+		glow.Enabled = state.raised and t > 0.5
+		flashlight.Enabled = state.light
+		lightButton.BackgroundTransparency = if state.light then 0 else 1
+		batteryText.Text = string.format("%d%%", math.ceil(state.battery))
+		local minutes = 13 + math.floor((os.clock() - startTime) / 60)
+		clock.Text = string.format("2:%02d", minutes % 60)
+
+		-- tap areas follow the phone; its size on screen depends on the field of view
+		local pixelH = V.PhoneHeight / (2 * V.Depth * math.tan(math.rad(camera.FieldOfView) / 2)) * size.Y
+		local pixelW = pixelH * V.PhoneWidth / V.PhoneHeight
+		local minTap = 48
+		raiseArea.Visible = touch and not state.raised
+		raiseArea.Position = UDim2.fromOffset(vx, size.Y - minTap / 2)
+		raiseArea.Size = UDim2.fromOffset(math.max(pixelW * 1.4, minTap * 2), minTap)
+		lightArea.Visible = touch and state.raised
+		lightArea.Position = UDim2.fromOffset(vx, vy + pixelH * 0.12)
+		lightArea.Size = UDim2.fromOffset(math.max(pixelW * 0.6, minTap), math.max(pixelW * 0.6, minTap))
+		lowerArea.Visible = touch and state.raised
+		lowerArea.Position = UDim2.fromOffset(vx, vy + pixelH * 0.42)
+		lowerArea.Size = UDim2.fromOffset(math.max(pixelW * 0.8, minTap), minTap)
+
+		raiseKey.Visible = keyboard and not state.raised and raise == 0
+		raiseKey.Position = UDim2.fromOffset(vx, size.Y - 18)
+	end)
+end
+
+return PhoneView
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="Workspace" referent="15">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <bool name="NeedsPivotMigration">false</bool>
+      <bool name="StreamingEnabled">false</bool>
+    </Properties>
+  </Item>
+</roblox>
