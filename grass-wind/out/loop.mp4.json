@@ -1,0 +1,257 @@
+{
+  "url": "index.html?paused=1&nohud=1&mute=1",
+  "mode": "time",
+  "fps": 25,
+  "frames": 25,
+  "seconds": 1,
+  "from": 0,
+  "internal": [
+    160,
+    160
+  ],
+  "view": "final",
+  "captureMs": 10191,
+  "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "outputs": {
+    "mp4": {
+      "file": "/home/user/-/grass-wind/out/loop.mp4",
+      "bytes": 23028,
+      "width": 640,
+      "height": 640,
+      "upscale": 4,
+      "pixFmt": "yuv420p",
+      "chromaSmear": false,
+      "probe": {
+        "codec_name": "h264",
+        "width": 640,
+        "height": 640,
+        "pix_fmt": "yuv420p",
+        "r_frame_rate": "25/1",
+        "nb_read_frames": "25"
+      }
+    },
+    "gif": {
+      "file": "/home/user/-/grass-wind/out/loop.gif",
+      "bytes": 75925,
+      "upscale": 4,
+      "delaysCs": [
+        4
+      ]
+    },
+    "sheet": "/home/user/-/grass-wind/out/loop.mp4.sheet.png"
+  },
+  "hud": false,
+  "twice": {
+    "identical": true,
+    "mismatched": []
+  },
+  "motion": {
+    "file": "/home/user/-/grass-wind/out/loop.mp4.motion.png",
+    "meanChangedPx": 344.6666666666667,
+    "maxChangedPx": 1140,
+    "seamChangedPx": 642,
+    "frames": 25,
+    "px": 25600,
+    "seam": {
+      "verdict": "OK",
+      "mean": 344.6666666666667,
+      "p95": 1030,
+      "max": 1140,
+      "ratio": 1.862669245647969,
+      "why": "the seam is an ordinary frame step"
+    },
+    "game": false,
+    "camera": "still",
+    "cameraMovedFrames": 0,
+    "cover": {
+      "tiles": 144,
+      "share": 44.4,
+      "pxShare": 13.21,
+      "dead": [
+        {
+          "name": "upper third",
+          "band": "",
+          "share": 0
+        }
+      ]
+    },
+    "masses": [
+      {
+        "name": "play",
+        "frame": 25,
+        "moved": 27.65,
+        "soft": null,
+        "travel": 0,
+        "away": null,
+        "verdict": "moves",
+        "stillest": "lower-centre",
+        "stillestMoved": 20.73
+      },
+      {
+        "name": "bg1",
+        "frame": 18.3,
+        "moved": 30.33,
+        "soft": null,
+        "travel": 0,
+        "away": null,
+        "verdict": "moves",
+        "stillest": "centre",
+        "stillestMoved": 20.32
+      },
+      {
+        "name": "bg2",
+        "frame": 10.3,
+        "moved": 6.12,
+        "soft": null,
+        "travel": 0,
+        "away": null,
+        "verdict": "moves",
+        "stillest": "middle-right",
+        "stillestMoved": 2.38
+      },
+      {
+        "name": "sky",
+        "frame": 46.5,
+        "moved": 0.3,
+        "soft": null,
+        "travel": 0,
+        "away": null,
+        "verdict": "static",
+        "stillest": "upper-left",
+        "stillestMoved": 0
+      }
+    ],
+    "massBy": "planes",
+    "cadence": {
+      "tile": 7,
+      "regions": [
+        {
+          "tiles": 181,
+          "x": 81,
+          "y": 105,
+          "steps": 10,
+          "per": 2.4444444444444446,
+          "intervals": [
+            2,
+            2,
+            3,
+            2,
+            3,
+            2,
+            3,
+            2,
+            3
+          ],
+          "even": false,
+          "limp": true
+        }
+      ]
+    },
+    "movers": [
+      {
+        "name": "plan mover far0",
+        "px": 712,
+        "across": 5,
+        "moved": 0,
+        "travel": null,
+        "verdict": "travels"
+      },
+      {
+        "name": "plan mover far1",
+        "px": 1100,
+        "across": 6,
+        "moved": 0,
+        "travel": null,
+        "verdict": "travels"
+      },
+      {
+        "name": "plan mover far2",
+        "px": 695,
+        "across": 4,
+        "moved": 0,
+        "travel": null,
+        "verdict": "travels"
+      },
+      {
+        "name": "plan mover far3",
+        "px": 733,
+        "across": 6,
+        "moved": 0,
+        "travel": null,
+        "verdict": "travels"
+      },
+      {
+        "name": "plan mover near0",
+        "px": 1321,
+        "across": 7,
+        "moved": 0,
+        "travel": null,
+        "verdict": "travels"
+      },
+      {
+        "name": "plan mover near1",
+        "px": 1288,
+        "across": 5,
+        "moved": 0,
+        "travel": null,
+        "verdict": "travels"
+      },
+      {
+        "name": "plan mover near2",
+        "px": 892,
+        "across": 6,
+        "moved": 0,
+        "travel": null,
+        "verdict": "travels"
+      },
+      {
+        "name": "plan mover near3",
+        "px": 378,
+        "across": 4,
+        "moved": 0,
+        "travel": null,
+        "verdict": "travels"
+      }
+    ]
+  },
+  "unverified": [
+    {
+      "id": "reads-at-1x",
+      "why": "boxes() returns no row, so no person, animal or prop was measured as a mover (does each move 2 px or more?). A scene that has one returns a row for it from the scene's boxes() ({ name, x, y, w, h } in view px); a scene without any needs nothing"
+    }
+  ],
+  "look": [
+    {
+      "id": "cadence",
+      "ok": false,
+      "measure": "steps of 2, 2, 3, 2, 3, 2, 3, 2 frames in the 181 tiles round 81,105 (2.44 frames a step); even at 2 frames a step or 3 frames a step"
+    }
+  ],
+  "sha1": [
+    "f712ecb0de63b7c1fcba59b8cd71912037523697",
+    "9538b9609294b7d3996b8550bf80d1189d5d2cd2",
+    "9538b9609294b7d3996b8550bf80d1189d5d2cd2",
+    "70e457cd2c822fa777aa7803df374f4bc9fdb2f6",
+    "70e457cd2c822fa777aa7803df374f4bc9fdb2f6",
+    "26cf6cf3199e8b80d96419fa981c8a1c84b4c3eb",
+    "26cf6cf3199e8b80d96419fa981c8a1c84b4c3eb",
+    "26cf6cf3199e8b80d96419fa981c8a1c84b4c3eb",
+    "2d6d4e186271d66f32b39d883a039ae196dfb83b",
+    "2d6d4e186271d66f32b39d883a039ae196dfb83b",
+    "2d4a2a54a9dd77101458f6ff7a56c0aa8c59c341",
+    "2d4a2a54a9dd77101458f6ff7a56c0aa8c59c341",
+    "2d4a2a54a9dd77101458f6ff7a56c0aa8c59c341",
+    "2e0c14218aedaed19ebc5b5b1e7541aa8ebbb982",
+    "2e0c14218aedaed19ebc5b5b1e7541aa8ebbb982",
+    "2c2420f3e35994537f206920fcf6d62bc6349fb1",
+    "2c2420f3e35994537f206920fcf6d62bc6349fb1",
+    "2c2420f3e35994537f206920fcf6d62bc6349fb1",
+    "dcff96000eea13180ef2a6d41760936f18749534",
+    "dcff96000eea13180ef2a6d41760936f18749534",
+    "6e39e78077a69567b78e07b3d75c33398b12733a",
+    "6e39e78077a69567b78e07b3d75c33398b12733a",
+    "6e39e78077a69567b78e07b3d75c33398b12733a",
+    "b501c73205c285fbd420f2a75a183632527bb799",
+    "b501c73205c285fbd420f2a75a183632527bb799"
+  ]
+}
