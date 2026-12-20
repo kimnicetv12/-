@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>마음 쉼표 챗봇 – 2단계</title>
+<style>
+  :root { --bg:#f4f7fb; --card:#fff; --main:#4a7bd0; --soft:#e7effc; --text:#233; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif; background:var(--bg); color:var(--text); }
+  header { background:linear-gradient(120deg,#6a9be8,#8fc7c4); color:#fff; padding:28px 20px; text-align:center; }
+  header h1 { margin:0 0 6px; font-size:1.8rem; }
+  .steps { display:flex; justify-content:center; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  .steps span { background:rgba(255,255,255,.25); padding:4px 12px; border-radius:20px; font-size:.9rem; }
+  .steps .on { background:#fff; color:var(--main); font-weight:700; }
+  main { max-width:860px; margin:0 auto; padding:20px; display:grid; gap:18px; }
+  section { background:var(--card); border-radius:16px; padding:20px 22px; box-shadow:0 2px 10px rgba(0,0,0,.06); }
+  h2 { margin:0 0 12px; font-size:1.2rem; color:var(--main); }
+  .q { background:var(--soft); border-radius:12px; padding:12px 14px; margin-bottom:10px; }
+  .q p { margin:0 0 8px; font-weight:600; }
+  .opts { display:flex; gap:8px; flex-wrap:wrap; }
+  .opts button, .score button { border:2px solid var(--main); background:#fff; color:var(--main); border-radius:10px; padding:8px 18px; font-size:1.05rem; cursor:pointer; }
+  .opts button.sel, .score button.sel { background:var(--main); color:#fff; }
+  .score { display:flex; gap:8px; }
+  .score button { width:52px; }
+  textarea, input[type=text] { width:100%; border:1px solid #cdd6e4; border-radius:10px; padding:10px; font-size:.95rem; font-family:inherit; }
+  textarea { min-height:110px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
+  .btn { border:none; border-radius:12px; padding:12px 20px; font-size:1rem; cursor:pointer; font-weight:700; }
+  .primary { background:var(--main); color:#fff; }
+  .ghost { background:var(--soft); color:var(--main); }
+  .note { font-size:.85rem; color:#667; margin-top:8px; }
+  .toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:#233; color:#fff; padding:10px 18px; border-radius:10px; opacity:0; transition:.3s; }
+  .toast.show { opacity:1; }
+  details { background:var(--soft); border-radius:12px; padding:10px 14px; margin-bottom:8px; }
+  summary { cursor:pointer; font-weight:700; }
+  .flow { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:10px 0; font-size:.9rem; }
+  .flow b { background:#fff; border:1px solid #cdd6e4; border-radius:8px; padding:6px 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🌿 마음 쉼표 챗봇</h1>
+  <div>손글씨로 적은 답을 챗봇에게 전달해 볼까요?</div>
+  <div class="steps"><span>1단계 손글씨 인식</span><span class="on">2단계 챗봇</span><span>3단계 조명·음악</span></div>
+</header>
+
+<main>
+  <section>
+    <h2>① 손글씨 인식 결과 확인</h2>
+    <div id="quiz"></div>
+    <div class="q">
+      <p>스트레스 점수 (1 = 편안 ~ 5 = 매우 힘듦)</p>
+      <div class="score" id="score"></div>
+    </div>
+    <p class="note">카메라가 인식한 값이 자동으로 들어오지 않았다면, 인식 화면을 보고 직접 눌러 주세요.</p>
+  </section>
+
+  <section>
+    <h2>② 챗봇(Gem)에게 보내기</h2>
+    <textarea id="msg" readonly></textarea>
+    <div class="row">
+      <button class="btn primary" id="go">📋 복사하고 챗봇 열기</button>
+      <button class="btn ghost" id="copy">복사만 하기</button>
+    </div>
+    <p class="note">새 창에서 Gem이 열리면 입력창에 <b>Ctrl+V</b>(붙여넣기) 후 전송하세요. 대화를 끝낼 땐 "고마워"라고 말하면 🔮 오늘의 운세 카드가 나와요.</p>
+    <details>
+      <summary>⚙️ 운영자 설정 (Gem 링크)</summary>
+      <input type="text" id="gemUrl" placeholder="https://gemini.google.com/gem/....">
+      <p class="note">Gem 공유 링크를 붙여넣으면 이 브라우저에 저장됩니다.</p>
+    </details>
+  </section>
+
+  <section>
+    <h2>③ 챗봇은 어떻게 대답할까? (원리)</h2>
+    <div class="flow"><b>✍️ 손글씨 인식값</b>→<b>📝 프롬프트(질문문장)</b>→<b>🧠 Gemini 언어모델</b>→<b>💬 조언·운세 카드</b></div>
+    <details><summary>1. 대규모 언어 모델(LLM)이란?</summary>
+      <p>Gemini는 인터넷의 아주 많은 글을 읽고 "다음에 올 낱말"을 예측하도록 학습한 인공지능이에요. 문장을 작은 조각(토큰)으로 나누고, 앞의 내용을 보고 가장 자연스러운 다음 토큰을 하나씩 이어 붙이며 답을 만들어요.</p></details>
+    <details><summary>2. Gem이란?</summary>
+      <p>Gem은 Gemini에게 미리 "역할 설명서(요청 사항)"를 주어 만든 맞춤 챗봇이에요. 우리는 퀴즈 정답표, 답변 순서, 카드 모양, 안전 규칙을 설명서에 적어 두었어요. 그래서 모델을 새로 학습시키지 않아도 늘 같은 방식으로 대답해요. 이것을 <b>프롬프트 엔지니어링</b>이라고 해요.</p></details>
+    <details><summary>3. 어떻게 정답을 판정하고 조언을 고를까?</summary>
+      <p>입력된 답을 설명서 속 정답표와 비교해 ✅/❌를 표시하고, 스트레스 점수 구간(1~2 / 3 / 4~5)에 따라 알맞은 활동을 골라 조언 카드로 정리해요. 이전 대화도 기억(문맥)하기 때문에 대화 끝에 운세 카드를 줄 수 있어요.</p></details>
+    <details><summary>4. 한계와 주의점</summary>
+      <p>언어 모델은 가끔 틀린 말을 그럴듯하게 할 수 있어요(환각). 그래서 정답과 해설은 설명서에 직접 적어 두었고, 의학적 진단은 하지 않도록 규칙을 넣었어요. 운세는 재미로만 봐 주세요!</p></details>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+// 퀴즈 문구 (GEM_INSTRUCTIONS.md 의 정답표와 맞출 것)
+const QUIZ = [
+  { text: "Q1. 하루 물 권장 섭취량은 약 1.5~2L이다.", opts: ["O", "X"] },
+  { text: "Q2. 스트레스를 받으면 단 음식을 많이 먹는 것이 가장 좋은 해소법이다.", opts: ["O", "X"] },
+];
+const state = { answers: Array(QUIZ.length).fill(null), score: null };
+
+// 1단계 손글씨 프로그램이 URL로 값을 넘길 수 있음: index.html?q1=O&q2=X&score=4
+const p = new URLSearchParams(location.search);
+QUIZ.forEach((_, i) => { const v = p.get("q" + (i + 1)); if (v) state.answers[i] = v.toUpperCase(); });
+if (p.get("score")) state.score = Number(p.get("score"));
+
+function pickBtn(label, selected, onClick) {
+  const b = document.createElement("button");
+  b.textContent = label; if (selected) b.className = "sel"; b.onclick = onClick; return b;
+}
+function render() {
+  const qz = document.getElementById("quiz"); qz.innerHTML = "";
+  QUIZ.forEach((q, i) => {
+    const d = document.createElement("div"); d.className = "q";
+    d.innerHTML = `<p>${q.text}</p>`;
+    const o = document.createElement("div"); o.className = "opts";
+    q.opts.forEach(op => o.appendChild(pickBtn(op, state.answers[i] === op, () => { state.answers[i] = op; render(); })));
+    d.appendChild(o); qz.appendChild(d);
+  });
+  const sc = document.getElementById("score"); sc.innerHTML = "";
+  for (let n = 1; n <= 5; n++) sc.appendChild(pickBtn(n, state.score === n, () => { state.score = n; render(); }));
+  document.getElementById("msg").value =
+    QUIZ.map((_, i) => `Q${i + 1} 답: ${state.answers[i] ?? "?"}`).join("\n") +
+    `\n스트레스 점수: ${state.score ?? "?"}\n(손글씨 인식 결과입니다. 채점과 조언 카드를 부탁해요!)`;
+}
+
+const urlBox = document.getElementById("gemUrl");
+urlBox.value = localStorage.getItem("gemUrl") || "";
+urlBox.oninput = () => localStorage.setItem("gemUrl", urlBox.value.trim());
+
+function toast(t) { const el = document.getElementById("toast"); el.textContent = t; el.classList.add("show"); setTimeout(() => el.classList.remove("show"), 1800); }
+async function copy() {
+  const t = document.getElementById("msg").value;
+  try { await navigator.clipboard.writeText(t); }
+  catch { const m = document.getElementById("msg"); m.select(); document.execCommand("copy"); }
+  toast("복사됐어요! 챗봇 창에 붙여넣기 하세요");
+}
+document.getElementById("copy").onclick = copy;
+document.getElementById("go").onclick = async () => {
+  if (state.answers.includes(null) || !state.score) { if (!confirm("아직 비어 있는 답이 있어요. 그래도 보낼까요?")) return; }
+  await copy();
+  window.open(urlBox.value || "https://gemini.google.com/gems/view", "_blank");
+};
+render();
+</script>
+</body>
+</html>
