@@ -54,7 +54,7 @@
       <p>스트레스 점수 (1 = 편안 ~ 5 = 매우 힘듦)</p>
       <div class="score" id="score"></div>
     </div>
-    <p class="note">카메라가 인식한 값이 자동으로 들어오지 않았다면, 인식 화면을 보고 직접 눌러 주세요.</p>
+    <p class="note">답은 번호(1~3)로 적어요. 카메라가 인식한 값이 자동으로 들어오지 않았다면, 인식 화면을 보고 직접 눌러 주세요.</p>
   </section>
 
   <section>
@@ -90,9 +90,13 @@
 <script>
 // 퀴즈 문구 (GEM_INSTRUCTIONS.md 의 정답표와 맞출 것)
 const QUIZ = [
-  { text: "Q1. 하루 물 권장 섭취량은 약 1.5~2L이다.", opts: ["O", "X"] },
-  { text: "Q2. 스트레스를 받으면 단 음식을 많이 먹는 것이 가장 좋은 해소법이다.", opts: ["O", "X"] },
-];
+  { text: "Q1. 잠들기 직전 밝은 스마트폰 화면이나 강한 빛을 오래 보면 수면 호르몬(멜라토닌) 분비에 어떤 영향을 줄까?",
+    choices: ["분비가 방해받아 잠들기 어려워진다", "분비가 촉진되어 잠이 더 잘 온다", "아무런 영향이 없다"] },
+  { text: "Q2. 늦은 오후나 저녁 시간대 카페인 섭취가 수면과 컨디션에 미치는 영향으로 가장 적절한 것은?",
+    choices: ["카페인 대사 속도와 무관하게 잠들기 10분 전에 마셔도 수면 깊이에 전혀 영향을 주지 않는다",
+              "반감기 동안 각성 효과가 남아 입면 지연이나 얕은 수면을 유발할 수 있으므로 오후 늦게는 줄이는 편이 좋다",
+              "카페인은 신경계를 억제해 졸음을 즉시 유도하므로 취침 직전 섭취가 권장된다"] },
+].map(q => ({ ...q, opts: q.choices.map((_, i) => String(i + 1)) }));
 const state = { answers: Array(QUIZ.length).fill(null), score: null };
 
 // 1단계 손글씨 프로그램이 URL로 값을 넘길 수 있음: index.html?q1=O&q2=X&score=4
@@ -108,7 +112,7 @@ function render() {
   const qz = document.getElementById("quiz"); qz.innerHTML = "";
   QUIZ.forEach((q, i) => {
     const d = document.createElement("div"); d.className = "q";
-    d.innerHTML = `<p>${q.text}</p>`;
+    d.innerHTML = `<p>${q.text}</p><ol style="margin:0 0 8px;padding-left:20px;font-size:.92rem">${q.choices.map(c => `<li>${c}</li>`).join("")}</ol>`;
     const o = document.createElement("div"); o.className = "opts";
     q.opts.forEach(op => o.appendChild(pickBtn(op, state.answers[i] === op, () => { state.answers[i] = op; render(); })));
     d.appendChild(o); qz.appendChild(d);
@@ -116,7 +120,7 @@ function render() {
   const sc = document.getElementById("score"); sc.innerHTML = "";
   for (let n = 1; n <= 5; n++) sc.appendChild(pickBtn(n, state.score === n, () => { state.score = n; render(); }));
   document.getElementById("msg").value =
-    QUIZ.map((_, i) => `Q${i + 1} 답: ${state.answers[i] ?? "?"}`).join("\n") +
+    QUIZ.map((_, i) => `Q${i + 1} 답: ${state.answers[i] ? state.answers[i] + "번" : "?"}`).join("\n") +
     `\n스트레스 점수: ${state.score ?? "?"}\n(손글씨 인식 결과입니다. 채점과 조언 카드를 부탁해요!)`;
 }
 
