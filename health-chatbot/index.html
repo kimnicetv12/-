@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>마음 쉼표 챗봇 – 2단계</title>
+<title>AI 상담봇 – 손글씨 건강 퀴즈 체험 부스</title>
 <style>
-  :root { --bg:#f4f7fb; --card:#fff; --main:#4a7bd0; --soft:#e7effc; --text:#233; }
+  :root { --bg:#eef3f7; --card:#fff; --main:#14396b; --soft:#e6eef7; --text:#1c2b3a; }
   * { box-sizing:border-box; }
   body { margin:0; font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif; background:var(--bg); color:var(--text); }
-  header { background:linear-gradient(120deg,#6a9be8,#8fc7c4); color:#fff; padding:28px 20px; text-align:center; }
+  header { background:radial-gradient(circle at 80% 20%,#3d8fd6 0,#0e4a5e 45%,#0a2f45 100%); color:#fff; padding:28px 20px; text-align:center; }
   header h1 { margin:0 0 6px; font-size:1.8rem; }
   .steps { display:flex; justify-content:center; gap:8px; margin-top:12px; flex-wrap:wrap; }
   .steps span { background:rgba(255,255,255,.25); padding:4px 12px; border-radius:20px; font-size:.9rem; }
@@ -40,9 +40,10 @@
 </head>
 <body>
 <header>
-  <h1>🌿 마음 쉼표 챗봇</h1>
-  <div>손글씨로 적은 답을 챗봇에게 전달해 볼까요?</div>
-  <div class="steps"><span>1단계 손글씨 인식</span><span class="on">2단계 챗봇</span><span>3단계 조명·음악</span></div>
+  <div style="display:inline-block;background:#e6f2ff;color:#14396b;border-radius:20px;padding:3px 14px;font-weight:700;font-size:.85rem">동아리한마당 · 2층 AI 융합실</div>
+  <h1 style="margin-top:10px">💬 AI 상담봇 체험</h1>
+  <div>손글씨 기반 건강 퀴즈·스트레스 지수 인식 및 AI 상담봇·ESP32 환경 체험 부스</div>
+  <div class="steps"><span>1단계 손글씨 인식</span><span class="on">2단계 AI 상담봇</span><span>3단계 ESP32 휴식 환경 (2단계와 동시)</span></div>
 </header>
 
 <main>
@@ -57,7 +58,12 @@
   </section>
 
   <section>
-    <h2>② 챗봇(Gem)에게 보내기</h2>
+    <h2>② ESP32 휴식 환경 켜기 + 상담봇(Gem)에게 보내기</h2>
+    <div class="row" style="margin:0 0 12px">
+      <button class="btn ghost" id="ble">🔵 ESP32 연결</button>
+      <button class="btn ghost" id="bleSend" disabled>💡 조명·멜로디 켜기</button>
+      <span class="note" id="bleState">연결 안 됨 (Chrome/Edge에서만 가능)</span>
+    </div>
     <textarea id="msg" readonly></textarea>
     <div class="row">
       <button class="btn primary" id="go">📋 복사하고 챗봇 열기</button>
@@ -134,8 +140,29 @@ document.getElementById("copy").onclick = copy;
 document.getElementById("go").onclick = async () => {
   if (state.answers.includes(null) || !state.score) { if (!confirm("아직 비어 있는 답이 있어요. 그래도 보낼까요?")) return; }
   await copy();
+  sendScore();
   window.open(urlBox.value || "https://gemini.google.com/gems/view", "_blank");
 };
+// ===== ESP32 블루투스(BLE, Nordic UART) : 스트레스 점수를 "S3\n" 형태로 전송 =====
+const UART_SVC = "6e400001-b5a3-f393-e0a9-e50e24dcca9e", UART_RX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+let rxChar = null;
+const bleState = t => document.getElementById("bleState").textContent = t;
+document.getElementById("ble").onclick = async () => {
+  if (!navigator.bluetooth) { bleState("이 브라우저는 블루투스를 지원하지 않아요 (Chrome 권장)"); return; }
+  try {
+    const dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [UART_SVC] }] });
+    const srv = await dev.gatt.connect();
+    rxChar = await (await srv.getPrimaryService(UART_SVC)).getCharacteristic(UART_RX);
+    dev.addEventListener("gattserverdisconnected", () => { rxChar = null; bleState("연결 끊김"); document.getElementById("bleSend").disabled = true; });
+    bleState("연결됨: " + (dev.name || "ESP32")); document.getElementById("bleSend").disabled = false;
+  } catch (e) { bleState("연결 실패: " + e.message); }
+};
+async function sendScore() {
+  if (!rxChar || !state.score) return;
+  await rxChar.writeValue(new TextEncoder().encode("S" + state.score + "\n"));
+  bleState("전송 완료 → 스트레스 " + state.score + "단계 조명·멜로디");
+}
+document.getElementById("bleSend").onclick = sendScore;
 render();
 </script>
 </body>
