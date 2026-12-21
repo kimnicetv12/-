@@ -205,7 +205,9 @@ async function askGemini(userText, showText = userText) {
     history.pop();
     w.className = "msg bot"; w.textContent = "⚠️ 연결 오류: " + e.message + "\n(인터넷, API 키, 모델 이름을 확인해 주세요)";
   }
-  busy = false; setEnabled(true); $("input").focus();
+  busy = false; setEnabled(true);
+  const c = $("chat"); c.scrollTo({ top: c.scrollHeight, behavior: "smooth" });
+  c.scrollIntoView({ behavior: "smooth", block: "end" });
 }
 
 $("start").onclick = () => {
