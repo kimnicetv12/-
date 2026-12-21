@@ -6,7 +6,7 @@
 1. https://aistudio.google.com/apikey 에서 **API 키 만들기** (구글 계정, 무료 등급 가능)
 2. `index.html` 더블클릭 → Chrome으로 열기 (인터넷 연결 필요)
 3. 왼쪽 아래 **⚙️ 운영자 설정**에 API 키 붙여넣기 → 그 브라우저에 저장됨
-   - 모델 기본값 `gemini-2.5-flash`. 오류가 나면 AI Studio에 있는 다른 모델 이름(예: 최신 flash 모델)으로 바꾸기
+   - 모델 기본값 `gemini-3.5-flash-lite`. 오류가 나면 AI Studio에 있는 다른 모델 이름(예: 최신 flash 모델)으로 바꾸기
 4. ⚠️ API 키는 깃허브나 단톡방에 올리지 말 것 (코드에 넣지 않은 이유)
 
 ## 체험 순서 (1인 약 5분)
